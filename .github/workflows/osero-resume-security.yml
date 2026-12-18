@@ -1,0 +1,53 @@
+name: Osero resume-state security harness
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "tests/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osero-resume-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resume-state-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated harness
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.14.0"
+
+      - name: Install pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.4.1 --activate
+          pnpm --version
+
+      - name: Fetch exact upstream source revision
+        run: |
+          git clone --filter=blob:none https://github.com/osero-io/kit.git osero-kit
+          git -C osero-kit checkout 4b3e010bcb71e5acc7e50c38d9690784dbe46b69
+
+      - name: Inject isolated security regression test
+        run: |
+          cp tests/resume-tampering.security.test.ts osero-kit/packages/client/src/lib/resume-tampering.security.test.ts
+
+      - name: Install upstream workspace dependencies
+        working-directory: osero-kit
+        run: pnpm install --frozen-lockfile
+
+      - name: Run resume-state security tests
+        working-directory: osero-kit
+        run: pnpm --filter @osero/client exec vitest run src/lib/resume-tampering.security.test.ts
